@@ -1,0 +1,15 @@
+# The dock's screens. The frame fixtures are frames the inkslate host rendered.
+app = inkslate-dock
+manifest = app.json
+
+walk frame sizes=480x800 fs=fixtures/storage/set net=fixtures/net :
+walk chart sizes=480x800 fs=fixtures/storage/chart net=fixtures/net :
+walk refused sizes=480x800 fs=fixtures/storage/wrong net=fixtures/net expect="refused" :
+walk no-settings sizes=480x800 fs=empty expect="No settings" :
+walk no-host sizes=480x800 fs=fixtures/storage/set expect="did not answer" :
+walk again sizes=480x800 fs=fixtures/storage/set net=fixtures/net : c
+walk leave sizes=480x800 fs=fixtures/storage/set net=fixtures/net : b
+# A second launch: the frame kept on the card first, then the host's.
+walk kept sizes=480x800 fs=fixtures/storage/kept net=fixtures/net :
+walk stale sizes=480x800 fs=fixtures/storage/stale net=fixtures/net :
+walk kept-offline sizes=480x800 fs=fixtures/storage/stale :

@@ -1,0 +1,10 @@
+frame frame waiting
+chart chart waiting
+refused refused waiting
+no-settings no-settings waiting
+no-host no-host waiting
+again frame waiting
+leave frame [exit 0]
+kept frame waiting
+stale frame waiting
+kept-offline chart waiting

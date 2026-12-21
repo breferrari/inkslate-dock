@@ -1,0 +1,12 @@
+{
+  "title": "inkslate",
+  "description": "Live dock display",
+  "id": "org.example.inkslate-dock",
+  "version": "0.1.0",
+  "authors": [
+    "inkslate <dock@example.org>"
+  ],
+  "requires": [
+    "psram"
+  ]
+}

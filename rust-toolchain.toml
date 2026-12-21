@@ -1,0 +1,7 @@
+# The compiler xpui and its dessen backend are built with. llvm-tools has the
+# llvm-objcopy that cuts the app image out of the ELF. Raising the channel:
+# measure .cargo/config.toml's -inline-threshold again (20 to 26).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "llvm-tools"]
+targets = ["riscv32im-unknown-none-elf"]
