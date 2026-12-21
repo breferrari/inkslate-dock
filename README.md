@@ -1,5 +1,9 @@
 # inkslate dock (prototype)
 
+> **This is a spike.** It was an experiment to learn what a `dessen` app can do for
+> [inkslate](https://github.com/breferrari/inkslate). It is not maintained and gets no new features.
+> The reader app will be built in the inkslate repository, from its Phase 2 plan.
+
 A [dessen](https://github.com/Free-Ink/dessen) app that shows the frame an
 [inkslate](https://github.com/breferrari/inkslate) host renders for a reader.
 It is a prototype for inkslate's live dock, kept here while that work is
