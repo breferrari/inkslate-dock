@@ -11,6 +11,7 @@
 
 mod frame;
 
+use dessen::app::{Need, has};
 use dessen::http::Request;
 use dessen::{
     DSN_ALIGN_CENTER, DSN_EV_BACK, DSN_EV_CONFIRM, DSN_EV_NEXT, DSN_EV_PREV, DSN_EV_TAP,
@@ -137,24 +138,29 @@ fn show(settings: &Settings, on_panel: Option<usize>) -> Result<usize, Error> {
 }
 
 fn why(error: Error) -> &'static [u8] {
+    let touch = has(Need::Touch);
     match error {
         Error::Denied => b"The host refused this reader's token.",
-        Error::Cancelled => b"Stopped. Tap or press Confirm to try again.",
+        Error::Cancelled if touch => b"Stopped. Tap to try again.",
+        Error::Cancelled => b"Stopped. Press Confirm to try again.",
         Error::Format | Error::TooBig => b"The host's frame is not one this dock draws.",
-        _ => b"The host did not answer. Tap or press Confirm to try again.",
+        _ if touch => b"The host did not answer. Tap to try again.",
+        _ => b"The host did not answer. Press Confirm to try again.",
     }
 }
 
 /// Brings the panel up to the host's frame; a failure is said over a panel
 /// with no frame, and leaves a frame that is there alone.
 fn refresh(settings: &Settings, on_panel: Option<usize>) -> Option<usize> {
-    let problem = if dsn_wifi_connect() < 0 {
-        b"No Wi-Fi. Tap or press Confirm to try again."
-    } else {
+    let problem: &[u8] = if dsn_wifi_connect() >= 0 {
         match show(settings, on_panel) {
             Ok(slot) => return Some(slot),
             Err(error) => why(error),
         }
+    } else if has(Need::Touch) {
+        b"No Wi-Fi. Tap to try again."
+    } else {
+        b"No Wi-Fi. Press Confirm to try again."
     };
     if on_panel.is_none() {
         say(problem);
@@ -163,9 +169,10 @@ fn refresh(settings: &Settings, on_panel: Option<usize>) -> Option<usize> {
 }
 
 fn light(change: i32) {
+    // The answer's low byte is the brightness; the warmth is above it.
     let now = dsn_backlight_get();
     if now >= 0 {
-        dsn_backlight((now + change).clamp(0, 100), -1);
+        dsn_backlight(((now & 0xff) + change).clamp(0, 100), -1);
     }
 }
 
