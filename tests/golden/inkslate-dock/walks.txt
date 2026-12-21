@@ -8,3 +8,4 @@ leave frame [exit 0]
 kept frame waiting
 stale frame waiting
 kept-offline chart waiting
+mono mono waiting

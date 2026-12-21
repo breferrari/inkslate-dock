@@ -15,7 +15,7 @@ bench = false
 dessen = { git = "https://github.com/Free-Ink/dessen", branch = "master" }
 
 [profile.release]
-opt-level = "z"
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"

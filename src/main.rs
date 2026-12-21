@@ -20,7 +20,7 @@ use dessen::{
     files,
 };
 
-dessen::stack!(8 * 1024);
+dessen::stack!(16 * 1024);
 dessen::main!(run);
 
 /// The frontlight moves by this much for each press, of 100.
@@ -85,7 +85,7 @@ fn shown() -> Option<usize> {
 
 /// Whether two files on the card hold the same bytes.
 fn same(left: &[u8], right: &[u8]) -> bool {
-    let (mut mine, mut theirs) = ([0u8; 256], [0u8; 256]);
+    let (mut mine, mut theirs) = ([0u8; 1024], [0u8; 1024]);
     let mut offset = 0;
     loop {
         let read = dsn_fs_read_at(left, offset, &mut mine);

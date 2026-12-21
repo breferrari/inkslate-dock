@@ -1,4 +1,4 @@
-//! A 2-bit BMP on the card, drawn in the panel's four grays.
+//! A frame on the card, a 1-bit or 2-bit BMP, drawn in the panel's inks.
 //!
 //! Each strip of rows is read into one buffer and split into three 1-bit
 //! planes, one for each ink, since the panel call draws one colour of bits at
@@ -9,12 +9,13 @@ use dessen::{
     dsn_bitmap, dsn_fill, dsn_fs_read_at,
 };
 
-/// The widest frame drawn, in pixels: its row fits [`ROW`].
+/// The widest frame drawn, in pixels.
 const WIDEST: usize = 1536;
-/// A row of the file: two bits a pixel, padded to four bytes.
-const ROW: usize = WIDEST / 4;
-/// A plane's strip: as many rows as fit, one bit a pixel.
-const PLANE: usize = 384;
+/// The rows of the file read at once: two bits a pixel, a row padded to four
+/// bytes.
+const ROWS: usize = 2048;
+/// A plane's strip, one bit a pixel: half of [`ROWS`], as a row is half as long.
+const PLANE: usize = ROWS / 2;
 /// The file header, the info header and four palette entries.
 const HEADER: usize = 54 + 16;
 
@@ -36,11 +37,11 @@ fn plane(head: &[u8; HEADER], entry: usize) -> Option<usize> {
     }
 }
 
-/// Draws the 2-bit BMP at `path` from the panel's top-left corner, at its
+/// Draws the 1-bit or 2-bit BMP at `path` from the panel's top-left corner, at its
 /// own size.
 ///
 /// [`Error::Io`] when the file cannot be read, [`Error::Format`] for one that
-/// is not an uncompressed 2-bit BMP with its palette after the header,
+/// is not an uncompressed 1-bit or 2-bit BMP with its palette after the header,
 /// [`Error::TooBig`] for one wider than 1,536 pixels.
 #[inline(never)]
 pub fn draw(path: &[u8]) -> Result<(), Error> {
@@ -50,10 +51,11 @@ pub fn draw(path: &[u8]) -> Result<(), Error> {
         return Err(Error::from(read));
     }
     let (width, height) = (word(&head, 18) as i32, word(&head, 22) as i32);
-    // At 26, one plane and two bits a pixel; at 30, no compression.
+    // At 26, one plane and one or two bits a pixel; at 30, no compression.
+    let depth = word(&head, 26);
     if read != HEADER as i32
         || head[..2] != *b"BM"
-        || word(&head, 26) != 0x2_0001
+        || (depth != 0x1_0001 && depth != 0x2_0001)
         || word(&head, 30) != 0
         || width <= 0
         || height == 0
@@ -71,57 +73,80 @@ pub fn draw(path: &[u8]) -> Result<(), Error> {
         plane(&head, 2),
         plane(&head, 3),
     ];
-    let stride = width.div_ceil(16) * 4;
+    let gray = depth == 0x2_0001;
+    let stride = if gray {
+        width.div_ceil(16) * 4
+    } else {
+        width.div_ceil(32) * 4
+    };
     let bytes = width.div_ceil(8);
-    let per = (PLANE / bytes).max(1);
+    let per = (ROWS / stride).min(PLANE / bytes).max(1);
+    // One bit a pixel: the ink is the darker palette entry's bit.
+    let flip = if plane(&head, 0).is_some() { 0xff } else { 0 };
     let pixels = word(&head, 10);
 
+    // For each plane, the four bits a byte of the file (four pixels) gives it.
+    let mut bits = [[0u8; 256]; 3];
+    for byte in 0..256usize {
+        for pixel in 0..4 {
+            if let Some(ink) = planes[(byte >> (6 - 2 * pixel)) & 3] {
+                bits[ink][byte] |= 8 >> pixel;
+            }
+        }
+    }
+
     dsn_fill(0, 0, width as i32, rows as i32, DSN_WHITE);
-    let mut row = [0u8; ROW];
+    let mut block = [0u8; ROWS];
     let mut strips = [[0u8; PLANE]; 3];
     let mut top = 0;
     while top < rows {
         let count = (rows - top).min(per);
-        for strip in &mut strips {
-            strip.fill(0);
-        }
-        for line in 0..count {
-            // A bottom-up file keeps its last row first.
-            let kept = if height < 0 {
-                top + line
+        // A bottom-up file keeps its last row first.
+        let first = if height < 0 { top } else { rows - top - count };
+        let from = block.get_mut(..count * stride).ok_or(Error::TooBig)?;
+        let got = dsn_fs_read_at(path, pixels.wrapping_add((first * stride) as u32), from);
+        if got != (count * stride) as i32 {
+            return Err(if got < 0 {
+                Error::from(got)
             } else {
-                rows - 1 - top - line
-            };
-            let from = row.get_mut(..stride).ok_or(Error::TooBig)?;
-            let got = dsn_fs_read_at(path, pixels.wrapping_add((kept * stride) as u32), from);
-            if got != stride as i32 {
-                return Err(if got < 0 {
-                    Error::from(got)
-                } else {
-                    Error::Format
-                });
+                Error::Format
+            });
+        }
+        let mut used = [false; 3];
+        for line in 0..count {
+            let kept = if height < 0 { line } else { count - 1 - line };
+            if !gray {
+                let row = block.get(kept * stride..kept * stride + bytes);
+                for (at, byte) in row.unwrap_or_default().iter().enumerate() {
+                    let made = byte ^ flip;
+                    strips[2][(line * bytes + at) % PLANE] = made;
+                    used[2] |= made != 0;
+                }
+                continue;
             }
-            for x in 0..width {
-                let pair = (row[(x / 4) % ROW] >> (6 - 2 * (x % 4))) & 3;
-                if let Some(ink) = planes[pair as usize] {
-                    strips[ink][(line * bytes + x / 8) % PLANE] |= 0x80 >> (x % 8);
+            let row = block.get(kept * stride..kept * stride + 2 * bytes);
+            for (at, pair) in row.unwrap_or_default().chunks_exact(2).enumerate() {
+                let (high, low) = (usize::from(pair[0]), usize::from(pair[1]));
+                for ink in 0..3 {
+                    let made = bits[ink][high] << 4 | bits[ink][low];
+                    strips[ink][(line * bytes + at) % PLANE] = made;
+                    used[ink] |= made != 0;
                 }
             }
         }
-        for (strip, ink) in strips.iter().zip(INKS) {
-            let bits = strip.get(..count * bytes).unwrap_or_default();
-            if bits.iter().any(|byte| *byte != 0) {
+        for ink in 0..3 {
+            if used[ink] {
                 dsn_bitmap(
                     0,
                     top as i32,
                     width as i32,
                     count as i32,
-                    bits,
+                    strips[ink].get(..count * bytes).unwrap_or_default(),
                     width as i32,
                     count as i32,
                     DSN_BITMAP_BW,
                     DSN_BITMAP_CENTER,
-                    ink,
+                    INKS[ink],
                     0,
                 );
             }
